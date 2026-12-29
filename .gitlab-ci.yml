@@ -1,0 +1,45 @@
+stages:
+  - build
+  - dockerize
+
+variables:
+  # Sử dụng Docker-in-Docker (DinD) với TLS disabled để đơn giản hóa kết nối trong GitLab Runner
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  IMAGE_NAME: "$DOCKER_USERNAME/microservice-app"
+  IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+
+# Stage 1: Build file .jar từ mã nguồn Java/Maven (kế thừa từ Bài 3)
+build_jar:
+  stage: build
+  image: maven:3.9.6-eclipse-temurin-17
+  script:
+    - echo "Đang biên dịch và đóng gói ứng dụng thành file .jar..."
+    - mvn clean package -DskipTests
+  artifacts:
+    paths:
+      - target/*.jar
+    expire_in: 1 hour
+
+# Stage 2: Đóng gói Docker Image và đẩy lên Docker Hub (Bài 4)
+dockerize_and_push:
+  stage: dockerize
+  image: docker:latest
+  services:
+    - docker:dind
+  dependencies:
+    - build_jar
+  before_script:
+    # Đăng nhập vào Docker Hub bằng CI/CD Variables (tuyệt đối không hard-code)
+    - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+  script:
+    - echo "Đang build Docker image..."
+    - docker build -t "$IMAGE_NAME:$IMAGE_TAG" -t "$IMAGE_NAME:latest" .
+    - echo "Đang đẩy Docker image lên Docker Hub..."
+    - docker push "$IMAGE_NAME:$IMAGE_TAG"
+    - docker push "$IMAGE_NAME:latest"
+  after_script:
+    - docker logout
+  only:
+    - main
+    - master
